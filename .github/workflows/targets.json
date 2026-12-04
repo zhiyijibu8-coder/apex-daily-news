@@ -1,0 +1,44 @@
+{
+  "_comment": "監視対象。kind は official / news / leak のいずれか（新聞上の「公式・ニュース・リーク」表記に使う）。",
+  "defaults": {
+    "max_new_per_run": 5,
+    "initial_limit": 2,
+    "render": "auto",
+    "exclude_patterns": [
+      "/category/", "/tag/", "/page/", "/author/", "/feed", "/wp-",
+      "/privacy", "/contact", "/about", "/sitemap", "/search", "#", "\\?s="
+    ]
+  },
+  "targets": [
+    {
+      "id": "ea-official",
+      "name": "EA公式 Apex Legends ニュース",
+      "kind": "official",
+      "list_url": "https://www.ea.com/ja/games/apex-legends/apex-legends/news?page=1&type=latest",
+      "feed_url": null,
+      "article_url_pattern": "^https://www\\.ea\\.com/ja/games/apex-legends/apex-legends/news/[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "body_selectors": ["article", "main"],
+      "render": "auto"
+    },
+    {
+      "id": "apexlegends-news",
+      "name": "Apex Legends News（apexlegends-news.com）",
+      "kind": "news",
+      "list_url": "https://apexlegends-news.com/",
+      "feed_url": "https://apexlegends-news.com/feed/",
+      "article_url_pattern": "^https://apexlegends-news\\.com/[A-Za-z0-9][A-Za-z0-9._%-]*/?$",
+      "body_selectors": [".entry-content", ".post-content", "article", "main"],
+      "render": "static"
+    },
+    {
+      "id": "apexlegends-leaksnews",
+      "name": "Apex Legends Leaks News（apexlegends-leaksnews.com）",
+      "kind": "leak",
+      "list_url": "https://apexlegends-leaksnews.com/",
+      "feed_url": "https://apexlegends-leaksnews.com/feed/",
+      "article_url_pattern": "^https://apexlegends-leaksnews\\.com/[A-Za-z0-9][A-Za-z0-9._%-]*/?$",
+      "body_selectors": [".entry-content", ".post-content", "article", "main"],
+      "render": "static"
+    }
+  ]
+}
