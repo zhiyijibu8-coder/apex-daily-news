@@ -1,5 +1,110 @@
+name: APEX DAILY NEWS digest
+
 on:
   schedule:
-    # JST 10:00, ... (UTC + 9h)
+    # GitHub Actions の cron は UTC。JST = UTC + 9時間。
+    #   UTC 01:00 → JST 10:00
+    #   UTC 03:00 → JST 12:00
+    #   UTC 05:00 → JST 14:00
+    #   UTC 07:00 → JST 16:00
+    #   UTC 09:00 → JST 18:00
+    #   UTC 11:00 → JST 20:00
+    #   UTC 13:00 → JST 22:00
+    # ※GitHub側の混雑で数分〜数十分遅れて起動することがあります。
     - cron: '0 1,3,5,7,9,11,13 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'DRY RUN（Discord送信・状態保存をせず、生成物をArtifactとして確認）'
+        type: boolean
+        default: false
+      initial_limit:
+        description: '初回監視サイトで配信する件数（空欄なら targets.json の値）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write   # state/seen.json・data・docs をコミットするため
+  pages: write      # GitHub Pages へデプロイするため
+  id-token: write
+
+# 同時実行を防止（状態ファイルの競合防止）
+concurrency:
+  group: apex-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      has_new: ${{ steps.run.outputs.has_new }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # JavaScript描画が必要なページ用（render: auto/browser のサイトで静的取得に失敗した時のみ使用）
+      - name: Install headless Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run digest
+        id: run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          INITIAL_LIMIT: ${{ inputs.initial_limit }}
+        run: python scripts/main.py
+
+      - name: Upload dry-run output
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-run
+          path: dry-run/
+
+      - name: Commit state / data / site
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config user.name  "apex-digest-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/seen.json data/articles.json docs/index.html 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "変更なし"; exit 0
+          fi
+          git commit -m "digest: $(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M JST')"
+          for i in 1 2 3; do
+            git push && exit 0
+            git pull --rebase && sleep 3
+          done
+          exit 1
+
+  deploy-pages:
+    needs: digest
+    if: ${{ needs.digest.outputs.has_new == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}   # digest ジョブでpushした最新コミットを取得
+      - run: git pull --ff-only || true
+      - name: Ensure page exists
+        run: test -f docs/index.html || { mkdir -p docs; echo '<!DOCTYPE html><meta charset="utf-8"><title>APEX DAILY NEWS</title><p>創刊準備中</p>' > docs/index.html; }
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4
